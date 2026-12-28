@@ -78,6 +78,15 @@ func _build_pitch() -> void:
 	ground.material_override = grass
 	ground.position.y = -0.12
 	add_child(ground)
+	var floor_body := StaticBody3D.new()
+	floor_body.name = "PitchCollision"
+	floor_body.position.y = -0.04
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(FIELD_WIDTH + 8, 0.15, FIELD_LENGTH + 8)
+	floor_shape.shape = floor_box
+	floor_body.add_child(floor_shape)
+	add_child(floor_body)
 	_add_box("Pitch", Vector3(FIELD_WIDTH, 0.15, FIELD_LENGTH), Vector3(0, -0.04, 0), Color(0.08, 0.42, 0.16))
 	for i in range(10):
 		var stripe_mat := StandardMaterial3D.new()
