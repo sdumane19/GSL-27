@@ -40,6 +40,11 @@ func _physics_process(delta: float) -> void:
 		if _send_timer >= 1.0 / maxf(5.0, input_updates_per_second):
 			_send_timer = 0.0
 			_submit_movement.rpc_id(1, move, sprinting)
+	if Input.is_action_just_pressed("switch_player"):
+		if multiplayer.is_server():
+			_server_switch_player(multiplayer.get_unique_id())
+		else:
+			_request_switch_player.rpc_id(1)
 	if Input.is_action_just_pressed("shoot_ball"):
 		if multiplayer.is_server():
 			_server_action(multiplayer.get_unique_id(), "shoot")
@@ -115,3 +120,25 @@ func _get_player_for_peer(peer_id: int) -> Footballer:
 		if node is Footballer and String(node.name) == node_name:
 			return node
 	return null
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_switch_player() -> void:
+	if not multiplayer.is_server():
+		return
+	_server_switch_player(multiplayer.get_remote_sender_id())
+
+func _server_switch_player(peer_id: int) -> void:
+	var current := _get_player_for_peer(peer_id)
+	if not is_instance_valid(current) or not is_instance_valid(ball_controller.ball):
+		return
+	var best: Footballer
+	var best_distance := 18.0
+	for candidate in get_tree().get_nodes_in_group("footballers"):
+		if candidate is not Footballer or candidate.team_id != current.team_id or candidate == current:
+			continue
+		var distance: float = candidate.global_position.distance_to(ball_controller.ball.global_position)
+		if distance < best_distance:
+			best_distance = distance
+			best = candidate
+	if is_instance_valid(best):
+		ownership_manager.set_peer_player(peer_id, String(best.name))
