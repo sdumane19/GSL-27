@@ -4,6 +4,7 @@ class_name Footballer
 @export var player_name := "Player"
 @export var team_id := "PTA_CITY"
 @export var shirt_number := 10
+@export var player_role := "CM"
 @export_range(1.0, 12.0, 0.1) var movement_speed := 5.8
 @export_range(1.0, 18.0, 0.1) var sprint_speed := 8.2
 @export var is_user_controlled := false
@@ -57,9 +58,20 @@ func _ai_movement(delta: float) -> void:
 		return
 	var target := home_position
 	var ball_position := ball.global_position
-	var attack_direction := -1.0 if team_id == "PTA_CITY" else 1.0
-	if global_position.distance_to(ball_position) < 13.0:
-		target = ball_position + Vector3(0.0, 0.0, attack_direction * 1.8)
+	var distance_to_ball := global_position.distance_to(ball_position)
+	if player_role == "GK":
+		target = Vector3(clampf(ball_position.x, home_position.x - 3.0, home_position.x + 3.0), home_position.y, home_position.z)
+		_move_toward(target, movement_speed * 0.58, delta)
+		return
+	if player_role in ["CB", "LB", "RB"]:
+		if distance_to_ball < 10.0:
+			target = Vector3(ball_position.x * 0.28 + home_position.x * 0.72, home_position.y, ball_position.z * 0.18 + home_position.z * 0.82)
+	elif player_role in ["CM", "CDM", "CAM"]:
+		if distance_to_ball < 15.0:
+			target = Vector3(ball_position.x * 0.55 + home_position.x * 0.45, home_position.y, ball_position.z * 0.45 + home_position.z * 0.55)
+	else:
+		if distance_to_ball < 9.0:
+			target = Vector3(ball_position.x * 0.35 + home_position.x * 0.65, home_position.y, ball_position.z * 0.3 + home_position.z * 0.7)
 	_move_toward(target, movement_speed * 0.72, delta)
 
 func _move_toward(target: Vector3, speed: float, delta: float) -> void:
