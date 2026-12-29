@@ -94,5 +94,10 @@ func _add_key_action(action_name: String, keycode: Key) -> void:
 		InputMap.add_action(action_name)
 	var event := InputEventKey.new()
 	event.physical_keycode = keycode
-	if not InputMap.action_get_events(action_name).any(func(existing): return existing is InputEventKey and existing.physical_keycode == keycode):
+	var already_bound := false
+	for existing in InputMap.action_get_events(action_name):
+		if existing is InputEventKey and existing.physical_keycode == keycode:
+			already_bound = true
+			break
+	if not already_bound:
 		InputMap.action_add_event(action_name, event)
