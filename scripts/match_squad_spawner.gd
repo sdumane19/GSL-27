@@ -48,7 +48,7 @@ func _spawn_team(team_id: String, direction: int, is_home: bool) -> Array[Footba
 		footballer.shirt_number = int(player_data.get("number", index + 1))
 		footballer.player_role = String(player_data.get("role", "CM"))
 		footballer.home_position = slot["position"]
-		footballer.ball_path = ball_path
+		# Footballer nodes are children of this spawner, so the ball is two levels up.\n\t\tfootballer.ball_path = NodePath("../../Ball") if not ball_path.is_empty() else NodePath()
 		footballer.is_user_controlled = is_home and index == clampi(user_player_index, 0, players.size() - 1)
 
 		var collision := CollisionShape3D.new()
