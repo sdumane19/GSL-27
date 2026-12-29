@@ -50,6 +50,23 @@ func assign_match_owners(lobby_roster: Array) -> void:
 	_receive_assignments.rpc(assignments.duplicate(true))
 	ownership_changed.emit(assignments.duplicate(true))
 
+func set_peer_player(peer_id: int, player_name: String) -> bool:
+	if not multiplayer.is_server() or not assignments.has(peer_id):
+		return false
+	_refresh_player_index()
+	var player := _players_by_name.get(player_name) as Footballer
+	if not is_instance_valid(player):
+		return false
+	for assigned_peer in assignments:
+		if int(assigned_peer) != peer_id and String(assignments[assigned_peer]) == player_name:
+			return false
+	var previous_name := String(assignments[peer_id])
+	assignments[peer_id] = player_name
+	_apply_assignments(assignments)
+	_receive_assignments.rpc(assignments.duplicate(true))
+	ownership_changed.emit(assignments.duplicate(true))
+	return previous_name != player_name
+
 func get_local_owned_player() -> Footballer:
 	var player_name := String(assignments.get(multiplayer.get_unique_id(), ""))
 	return _players_by_name.get(player_name) as Footballer
