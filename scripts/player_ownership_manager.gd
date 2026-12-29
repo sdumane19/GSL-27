@@ -1,0 +1,82 @@
+extends Node
+class_name GSLPlayerOwnershipManager
+
+## Server-authoritative ownership registry for online matches.
+## Call assign_match_owners() on the host after both squads have spawned.
+## This pass records ownership only; network input is enabled in a later pass.
+
+signal ownership_changed(assignments: Dictionary)
+
+var assignments: Dictionary = {} # peer_id -> stable Footballer node name
+var _players_by_name: Dictionary = {}
+
+func assign_match_owners(lobby_roster: Array) -> void:
+	if not multiplayer.is_server():
+		push_warning("Only the host can assign match player ownership.")
+		return
+	_refresh_player_index()
+	assignments.clear()
+
+	var peers: Array[int] = []
+	for entry in lobby_roster:
+		if entry is Dictionary:
+			var peer_id := int(entry.get("peer_id", 0))
+			if peer_id > 0 and not peers.has(peer_id):
+				peers.append(peer_id)
+	peers.sort()
+	if not peers.has(1):
+		peers.push_front(1)
+
+	var available: Dictionary = {"PTA_CITY": [], "CAPE_HARBOR": []}
+	for node_name in _players_by_name:
+		var player := _players_by_name[node_name] as Footballer
+		if available.has(player.team_id):
+			available[player.team_id].append(String(node_name))
+	for team_id in available:
+		available[team_id].sort()
+
+	var team_counts := {"PTA_CITY": 0, "CAPE_HARBOR": 0}
+	for peer_id in peers:
+		var team_id := "PTA_CITY" if team_counts["PTA_CITY"] <= team_counts["CAPE_HARBOR"] else "CAPE_HARBOR"
+		if available[team_id].is_empty():
+			team_id = "CAPE_HARBOR" if team_id == "PTA_CITY" else "PTA_CITY"
+		if available[team_id].is_empty():
+			continue
+		var player_name: String = available[team_id].pop_front()
+		assignments[peer_id] = player_name
+		team_counts[team_id] += 1
+
+	_apply_assignments(assignments)
+	_receive_assignments.rpc(assignments.duplicate(true))
+	ownership_changed.emit(assignments.duplicate(true))
+
+func get_local_owned_player() -> Footballer:
+	var player_name := String(assignments.get(multiplayer.get_unique_id(), ""))
+	return _players_by_name.get(player_name) as Footballer
+
+func get_owner_peer_id(player_name: String) -> int:
+	for peer_id in assignments:
+		if String(assignments[peer_id]) == player_name:
+			return int(peer_id)
+	return 0
+
+func _refresh_player_index() -> void:
+	_players_by_name.clear()
+	for node in get_tree().get_nodes_in_group("footballers"):
+		if node is Footballer and is_instance_valid(node):
+			_players_by_name[String(node.name)] = node
+
+func _apply_assignments(new_assignments: Dictionary) -> void:
+	_refresh_player_index()
+	assignments = new_assignments.duplicate(true)
+	# Keep local input disabled until the server-validated input bridge is installed.
+	for node_name in _players_by_name:
+		var player := _players_by_name[node_name] as Footballer
+		player.is_user_controlled = false
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_assignments(new_assignments: Dictionary) -> void:
+	if multiplayer.is_server():
+		return
+	_apply_assignments(new_assignments)
+	ownership_changed.emit(assignments.duplicate(true))
