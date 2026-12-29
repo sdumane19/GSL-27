@@ -46,6 +46,7 @@ func _spawn_team(team_id: String, direction: int, is_home: bool) -> Array[Footba
 		footballer.player_name = String(player_data.get("name", "Player"))
 		footballer.team_id = team_id
 		footballer.shirt_number = int(player_data.get("number", index + 1))
+		footballer.player_role = String(player_data.get("role", "CM"))
 		footballer.home_position = slot["position"]
 		footballer.ball_path = ball_path
 		footballer.is_user_controlled = is_home and index == clampi(user_player_index, 0, players.size() - 1)
