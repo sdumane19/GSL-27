@@ -43,6 +43,10 @@ func request_start_match() -> void:
 		lobby_message_changed.emit("At least two players are required.")
 		return
 	match_start_requested.emit()
+
+func broadcast_match_start() -> void:
+	if not multiplayer.is_server() or players.size() < 2:
+		return
 	_notify_match_start.rpc()
 
 @rpc("authority", "call_remote", "reliable")
