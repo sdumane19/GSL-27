@@ -65,15 +65,7 @@ func assign_match_owners(lobby_roster: Array) -> void:
 		assignments[peer_id] = player_name
 		team_counts[team_id] += 1
 
-	_apply_assignments(assignments)
-	_assignment_revision += 1
-	_pending_peer_acks.clear()
-	for peer_id in multiplayer.get_peers():
-		_pending_peer_acks[int(peer_id)] = true
-	_receive_assignments.rpc(assignments.duplicate(true), _assignment_revision)
-	ownership_changed.emit(assignments.duplicate(true))
-	if _pending_peer_acks.is_empty():
-		ownership_ready.emit()
+	_broadcast_assignment_snapshot()
 
 func set_peer_player(peer_id: int, player_name: String) -> bool:
 	if not multiplayer.is_server() or not assignments.has(peer_id):
@@ -87,15 +79,7 @@ func set_peer_player(peer_id: int, player_name: String) -> bool:
 			return false
 	var previous_name := String(assignments[peer_id])
 	assignments[peer_id] = player_name
-	_apply_assignments(assignments)
-	_assignment_revision += 1
-	_pending_peer_acks.clear()
-	for connected_peer_id in multiplayer.get_peers():
-		_pending_peer_acks[int(connected_peer_id)] = true
-	_receive_assignments.rpc(assignments.duplicate(true), _assignment_revision)
-	ownership_changed.emit(assignments.duplicate(true))
-	if _pending_peer_acks.is_empty():
-		ownership_ready.emit()
+	_broadcast_assignment_snapshot()
 	return previous_name != player_name
 
 func get_local_owned_player() -> Footballer:
@@ -143,8 +127,21 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	_pending_peer_acks.erase(peer_id)
+	if not assignments.has(peer_id):
+		return
 	assignments.erase(peer_id)
+	_broadcast_assignment_snapshot()
+
+
+func _broadcast_assignment_snapshot() -> void:
+	if not multiplayer.is_server():
+		return
 	_apply_assignments(assignments)
+	_assignment_revision += 1
+	_pending_peer_acks.clear()
+	for connected_peer_id in multiplayer.get_peers():
+		_pending_peer_acks[int(connected_peer_id)] = true
+	_receive_assignments.rpc(assignments.duplicate(true), _assignment_revision)
 	ownership_changed.emit(assignments.duplicate(true))
-	if _assignment_revision > 0 and _pending_peer_acks.is_empty():
+	if _pending_peer_acks.is_empty():
 		ownership_ready.emit()
