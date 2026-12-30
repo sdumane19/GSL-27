@@ -245,11 +245,11 @@ func _build_multiplayer_systems() -> void:
 	lobby_manager.name = "LobbyManager"
 	add_child(lobby_manager)
 	lobby_manager.match_start_requested.connect(_on_online_match_start_requested)
-	ownership_manager.ownership_ready.connect(_on_ownership_ready)
 
 	ownership_manager = GSLPlayerOwnershipManager.new()
 	ownership_manager.name = "PlayerOwnershipManager"
 	add_child(ownership_manager)
+	ownership_manager.ownership_ready.connect(_on_ownership_ready)
 
 	match_replication = GSLMatchReplication.new()
 	match_replication.name = "MatchReplication"
@@ -268,14 +268,25 @@ func _build_multiplayer_systems() -> void:
 	lobby_ui.session_path = NodePath("../NetworkSession")
 	lobby_ui.lobby_path = NodePath("../LobbyManager")
 	add_child(lobby_ui)
+	lobby_ui.offline_match_requested.connect(_on_offline_match_requested)
+
+func _on_offline_match_requested() -> void:
+	if network_session != null:
+		network_session.close_session()
+	if is_instance_valid(input_controller):
+		input_controller.set_physics_process(true)
+	matchday.start_match()
+	if is_instance_valid(lobby_ui):
+		lobby_ui.queue_free()
 
 func _on_online_match_start_requested() -> void:
-	if network_session == null or not network_session.is_host():
+	if network_session == null or online_match_requested:
 		return
-	if online_match_requested:
+	if not network_session.is_host():
+		# Clients only receive this event after the host has received all ownership acknowledgements.
+		_start_online_match_locally()
 		return
 	online_match_requested = true
-	# The host waits for every connected client to acknowledge the ownership map.
 	ownership_manager.assign_match_owners(lobby_manager.get_roster())
 
 func _on_ownership_ready() -> void:
