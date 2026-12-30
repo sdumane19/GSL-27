@@ -28,7 +28,7 @@ func _ready() -> void:
 	_build_camera()
 	_build_hud()
 	_build_multiplayer_systems()
-	matchday.start_match()
+	# Wait for Offline Play or the host's synchronized online start.
 
 func _process(delta: float) -> void:
 	var tracked := _get_tracked_player()
@@ -245,6 +245,7 @@ func _build_multiplayer_systems() -> void:
 	lobby_manager.name = "LobbyManager"
 	add_child(lobby_manager)
 	lobby_manager.match_start_requested.connect(_on_online_match_start_requested)
+	ownership_manager.ownership_ready.connect(_on_ownership_ready)
 
 	ownership_manager = GSLPlayerOwnershipManager.new()
 	ownership_manager.name = "PlayerOwnershipManager"
@@ -274,9 +275,16 @@ func _on_online_match_start_requested() -> void:
 	if online_match_requested:
 		return
 	online_match_requested = true
-	# Ownership is assigned from the server's authoritative roster after squads exist.
+	# The host waits for every connected client to acknowledge the ownership map.
 	ownership_manager.assign_match_owners(lobby_manager.get_roster())
-	# Keep the offline keyboard controller inactive for the online match.
+
+func _on_ownership_ready() -> void:
+	if network_session == null or not network_session.is_host() or not online_match_requested:
+		return
+	lobby_manager.broadcast_match_start()
+	_start_online_match_locally()
+
+func _start_online_match_locally() -> void:
 	if is_instance_valid(input_controller):
 		input_controller.set_physics_process(false)
 	matchday.start_match()
