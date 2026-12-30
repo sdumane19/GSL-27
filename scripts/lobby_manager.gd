@@ -7,6 +7,7 @@ class_name GSLLobbyManager
 signal roster_changed(players: Array)
 signal lobby_message_changed(message: String)
 signal match_start_requested
+signal match_control_received(action: String)
 
 const ALLOWED_TEAMS := ["PTA_CITY", "CAPE_HARBOR"]
 const MAX_NAME_LENGTH := 18
@@ -48,6 +49,18 @@ func broadcast_match_start() -> void:
 	if not multiplayer.is_server() or players.size() < 2:
 		return
 	_notify_match_start.rpc()
+
+func broadcast_match_control(action: String) -> void:
+	if not multiplayer.is_server() or not (action in ["pause", "resume", "reset"]):
+		return
+	match_control_received.emit(action)
+	_receive_match_control.rpc(action)
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_match_control(action: String) -> void:
+	if multiplayer.is_server() or not (action in ["pause", "resume", "reset"]):
+		return
+	match_control_received.emit(action)
 
 @rpc("authority", "call_remote", "reliable")
 func _notify_match_start() -> void:
