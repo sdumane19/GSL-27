@@ -1,6 +1,8 @@
 extends CanvasLayer
 class_name GSLMultiplayerLobbyUI
 
+signal offline_match_requested
+
 ## Reusable host/join lobby overlay. Add beside GSLNetworkSession and GSLLobbyManager.
 ## Connects profiles only after a client has actually connected to the host.
 
@@ -106,6 +108,11 @@ func _build_ui() -> void:
 	start_button.disabled = true
 	start_button.pressed.connect(_on_start_pressed)
 	column.add_child(start_button)
+
+	var offline_button := Button.new()
+	offline_button.text = "PLAY OFFLINE"
+	offline_button.pressed.connect(func() -> void: offline_match_requested.emit())
+	column.add_child(offline_button)
 
 func _on_host_pressed() -> void:
 	var result := session.host_game(27015)
