@@ -39,14 +39,36 @@ func _process(delta: float) -> void:
 		active_camera.look_at(target, Vector3.UP)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not matchday.match_started:
+		return
+	var online := network_session != null and network_session.is_host()
+	var in_online_session := multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if in_online_session and not multiplayer.is_server():
+		return
 	if event.is_action_pressed("match_pause"):
-		if matchday.match_started:
+		if in_online_session:
+			var action := "resume" if not matchday.match_manager.is_running else "pause"
+			lobby_manager.broadcast_match_control(action)
+		elif matchday.match_manager.is_running:
 			matchday.pause_match()
 		else:
 			matchday.start_match()
 	elif event.is_action_pressed("match_reset"):
-		matchday.reset_match()
-		matchday.start_match()
+		if in_online_session:
+			lobby_manager.broadcast_match_control("reset")
+		else:
+			matchday.reset_match()
+			matchday.start_match()
+
+func _on_match_control_received(action: String) -> void:
+	match action:
+		"pause":
+			matchday.pause_match()
+		"resume":
+			matchday.start_match()
+		"reset":
+			matchday.reset_match()
+			matchday.start_match()
 
 func _setup_input() -> void:
 	_add_key("move_forward", KEY_W)
@@ -245,6 +267,7 @@ func _build_multiplayer_systems() -> void:
 	lobby_manager.name = "LobbyManager"
 	add_child(lobby_manager)
 	lobby_manager.match_start_requested.connect(_on_online_match_start_requested)
+	lobby_manager.match_control_received.connect(_on_match_control_received)
 
 	ownership_manager = GSLPlayerOwnershipManager.new()
 	ownership_manager.name = "PlayerOwnershipManager"
