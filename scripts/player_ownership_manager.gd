@@ -13,6 +13,10 @@ var _players_by_name: Dictionary = {}
 var _assignment_revision := 0
 var _pending_peer_acks: Dictionary = {}
 
+func _ready() -> void:
+	if not multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
+		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+
 func assign_match_owners(lobby_roster: Array) -> void:
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
 		push_warning("Player ownership is only available in an online session.")
@@ -139,5 +143,8 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	_pending_peer_acks.erase(peer_id)
+	assignments.erase(peer_id)
+	_apply_assignments(assignments)
+	ownership_changed.emit(assignments.duplicate(true))
 	if _assignment_revision > 0 and _pending_peer_acks.is_empty():
 		ownership_ready.emit()
