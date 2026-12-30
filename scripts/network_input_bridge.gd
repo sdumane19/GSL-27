@@ -63,6 +63,7 @@ func _configure_owned_players() -> void:
 		if node is Footballer:
 			node.network_input_enabled = ownership_manager.get_owner_peer_id(String(node.name)) > 0
 			node.network_input_vector = Vector2.ZERO
+			node.network_sprinting = false
 			node.is_user_controlled = false
 
 func _on_ownership_changed(_assignments: Dictionary) -> void:
