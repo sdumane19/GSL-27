@@ -22,6 +22,9 @@ func _ready() -> void:
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 
 func set_local_profile(display_name: String, team_id: String) -> void:
+	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		lobby_message_changed.emit("Connect to a multiplayer session before setting a lobby profile.")
+		return
 	local_display_name = _clean_name(display_name)
 	local_team_id = team_id if team_id in ALLOWED_TEAMS else ALLOWED_TEAMS[0]
 	if multiplayer.is_server():
@@ -30,6 +33,9 @@ func set_local_profile(display_name: String, team_id: String) -> void:
 		_submit_profile.rpc_id(1, local_display_name, local_team_id)
 
 func request_start_match() -> void:
+	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		lobby_message_changed.emit("Host or join a multiplayer session first.")
+		return
 	if not multiplayer.is_server():
 		lobby_message_changed.emit("Only the host can start the match.")
 		return
