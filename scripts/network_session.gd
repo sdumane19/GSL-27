@@ -20,6 +20,8 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 func host_game(port: int = 27015) -> Error:
+	if max_players < 2:
+		max_players = 2
 	close_session()
 	enet_peer = ENetMultiplayerPeer.new()
 	var result := enet_peer.create_server(port, max_players - 1)
@@ -51,7 +53,7 @@ func close_session() -> void:
 	session_status_changed.emit("Multiplayer session closed.")
 
 func is_host() -> bool:
-	return multiplayer.is_server() and multiplayer.multiplayer_peer != null
+	return multiplayer.is_server() and multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 
 func _on_peer_connected(peer_id: int) -> void:
 	player_connected.emit(peer_id)
