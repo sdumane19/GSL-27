@@ -36,8 +36,17 @@ func assign_match_owners(lobby_roster: Array) -> void:
 		available[team_id].sort()
 
 	var team_counts := {"PTA_CITY": 0, "CAPE_HARBOR": 0}
+	var requested_teams: Dictionary = {}
+	for entry in lobby_roster:
+		if entry is Dictionary:
+			var peer_id := int(entry.get("peer_id", 0))
+			var requested_team := String(entry.get("team_id", ""))
+			if peer_id > 0 and requested_team in available:
+				requested_teams[peer_id] = requested_team
 	for peer_id in peers:
-		var team_id := "PTA_CITY" if team_counts["PTA_CITY"] <= team_counts["CAPE_HARBOR"] else "CAPE_HARBOR"
+		var team_id := String(requested_teams.get(peer_id, ""))
+		if team_id.is_empty():
+			team_id = "PTA_CITY" if team_counts["PTA_CITY"] <= team_counts["CAPE_HARBOR"] else "CAPE_HARBOR"
 		if available[team_id].is_empty():
 			team_id = "CAPE_HARBOR" if team_id == "PTA_CITY" else "PTA_CITY"
 		if available[team_id].is_empty():
