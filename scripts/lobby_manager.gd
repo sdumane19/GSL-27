@@ -74,7 +74,16 @@ func _apply_roster(snapshot: Array) -> void:
 
 func _on_peer_connected(peer_id: int) -> void:
 	if multiplayer.is_server():
+		_send_roster_to_peer(peer_id)
 		lobby_message_changed.emit("Player %d joined. Choose a team." % peer_id)
+
+func _send_roster_to_peer(peer_id: int) -> void:
+	if not multiplayer.is_server() or peer_id <= 1:
+		return
+	var snapshot: Array = []
+	for existing_peer_id in players:
+		snapshot.append(players[existing_peer_id].duplicate(true))
+	_receive_roster.rpc_id(peer_id, snapshot)
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	if multiplayer.is_server():
