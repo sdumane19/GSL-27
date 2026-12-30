@@ -24,7 +24,7 @@ func _ready() -> void:
 		_configure_owned_players()
 
 func _physics_process(delta: float) -> void:
-	if multiplayer.multiplayer_peer == null or ownership_manager == null:
+	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer or ownership_manager == null:
 		return
 	var owned := ownership_manager.get_local_owned_player()
 	if not is_instance_valid(owned):
