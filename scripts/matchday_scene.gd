@@ -10,6 +10,13 @@ var hud: Label
 var matchday: MatchdayController
 var squad_spawner: MatchSquadSpawner
 var input_controller: MatchInputController
+var network_session: GSLNetworkSession
+var lobby_manager: GSLLobbyManager
+var ownership_manager: GSLPlayerOwnershipManager
+var match_replication: GSLMatchReplication
+var network_input_bridge: GSLNetworkInputBridge
+var lobby_ui: GSLMultiplayerLobbyUI
+var online_match_requested := false
 
 func _ready() -> void:
 	_setup_input()
@@ -20,6 +27,7 @@ func _ready() -> void:
 	_build_match_systems()
 	_build_camera()
 	_build_hud()
+	_build_multiplayer_systems()
 	matchday.start_match()
 
 func _process(delta: float) -> void:
@@ -227,6 +235,53 @@ func _build_match_systems() -> void:
 	input_controller.squad_spawner_path = NodePath("../SquadSpawner")
 	input_controller.ball_controller_path = NodePath("../BallController")
 	add_child(input_controller)
+
+func _build_multiplayer_systems() -> void:
+	network_session = GSLNetworkSession.new()
+	network_session.name = "NetworkSession"
+	add_child(network_session)
+
+	lobby_manager = GSLLobbyManager.new()
+	lobby_manager.name = "LobbyManager"
+	add_child(lobby_manager)
+	lobby_manager.match_start_requested.connect(_on_online_match_start_requested)
+
+	ownership_manager = GSLPlayerOwnershipManager.new()
+	ownership_manager.name = "PlayerOwnershipManager"
+	add_child(ownership_manager)
+
+	match_replication = GSLMatchReplication.new()
+	match_replication.name = "MatchReplication"
+	match_replication.ball_path = NodePath("../Ball")
+	match_replication.match_manager_path = NodePath("../MatchManager")
+	add_child(match_replication)
+
+	network_input_bridge = GSLNetworkInputBridge.new()
+	network_input_bridge.name = "NetworkInputBridge"
+	network_input_bridge.ownership_manager_path = NodePath("../PlayerOwnershipManager")
+	network_input_bridge.ball_controller_path = NodePath("../BallController")
+	add_child(network_input_bridge)
+
+	lobby_ui = GSLMultiplayerLobbyUI.new()
+	lobby_ui.name = "MultiplayerLobbyUI"
+	lobby_ui.session_path = NodePath("../NetworkSession")
+	lobby_ui.lobby_path = NodePath("../LobbyManager")
+	add_child(lobby_ui)
+
+func _on_online_match_start_requested() -> void:
+	if network_session == null or not network_session.is_host():
+		return
+	if online_match_requested:
+		return
+	online_match_requested = true
+	# Ownership is assigned from the server's authoritative roster after squads exist.
+	ownership_manager.assign_match_owners(lobby_manager.get_roster())
+	# Keep the offline keyboard controller inactive for the online match.
+	if is_instance_valid(input_controller):
+		input_controller.set_physics_process(false)
+	matchday.start_match()
+	if is_instance_valid(lobby_ui):
+		lobby_ui.queue_free()
 
 func _build_camera() -> void:
 	active_camera = Camera3D.new()
