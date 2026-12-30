@@ -22,7 +22,7 @@ func _ready() -> void:
 	set_process(true)
 
 func _process(delta: float) -> void:
-	if not multiplayer.multiplayer_peer:
+	if multiplayer.multiplayer_peer == null:
 		return
 	if multiplayer.is_server():
 		_send_accumulator += delta
