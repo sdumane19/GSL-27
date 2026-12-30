@@ -6,9 +6,12 @@ class_name GSLPlayerOwnershipManager
 ## This pass records ownership only; network input is enabled in a later pass.
 
 signal ownership_changed(assignments: Dictionary)
+signal ownership_ready
 
 var assignments: Dictionary = {} # peer_id -> stable Footballer node name
 var _players_by_name: Dictionary = {}
+var _assignment_revision := 0
+var _pending_peer_acks: Dictionary = {}
 
 func assign_match_owners(lobby_roster: Array) -> void:
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
@@ -59,8 +62,14 @@ func assign_match_owners(lobby_roster: Array) -> void:
 		team_counts[team_id] += 1
 
 	_apply_assignments(assignments)
-	_receive_assignments.rpc(assignments.duplicate(true))
+	_assignment_revision += 1
+	_pending_peer_acks.clear()
+	for peer_id in multiplayer.get_peers():
+		_pending_peer_acks[int(peer_id)] = true
+	_receive_assignments.rpc(assignments.duplicate(true), _assignment_revision)
 	ownership_changed.emit(assignments.duplicate(true))
+	if _pending_peer_acks.is_empty():
+		ownership_ready.emit()
 
 func set_peer_player(peer_id: int, player_name: String) -> bool:
 	if not multiplayer.is_server() or not assignments.has(peer_id):
@@ -75,8 +84,14 @@ func set_peer_player(peer_id: int, player_name: String) -> bool:
 	var previous_name := String(assignments[peer_id])
 	assignments[peer_id] = player_name
 	_apply_assignments(assignments)
-	_receive_assignments.rpc(assignments.duplicate(true))
+	_assignment_revision += 1
+	_pending_peer_acks.clear()
+	for connected_peer_id in multiplayer.get_peers():
+		_pending_peer_acks[int(connected_peer_id)] = true
+	_receive_assignments.rpc(assignments.duplicate(true), _assignment_revision)
 	ownership_changed.emit(assignments.duplicate(true))
+	if _pending_peer_acks.is_empty():
+		ownership_ready.emit()
 	return previous_name != player_name
 
 func get_local_owned_player() -> Footballer:
@@ -104,8 +119,25 @@ func _apply_assignments(new_assignments: Dictionary) -> void:
 		player.is_user_controlled = false
 
 @rpc("authority", "call_remote", "reliable")
-func _receive_assignments(new_assignments: Dictionary) -> void:
+func _receive_assignments(new_assignments: Dictionary, revision: int) -> void:
 	if multiplayer.is_server():
 		return
 	_apply_assignments(new_assignments)
 	ownership_changed.emit(assignments.duplicate(true))
+	_ack_assignments.rpc_id(1, revision)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ack_assignments(revision: int) -> void:
+	if not multiplayer.is_server() or revision != _assignment_revision:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	_pending_peer_acks.erase(sender_id)
+	if _pending_peer_acks.is_empty():
+		ownership_ready.emit()
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	_pending_peer_acks.erase(peer_id)
+	if _assignment_revision > 0 and _pending_peer_acks.is_empty():
+		ownership_ready.emit()
