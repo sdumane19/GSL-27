@@ -11,6 +11,9 @@ var assignments: Dictionary = {} # peer_id -> stable Footballer node name
 var _players_by_name: Dictionary = {}
 
 func assign_match_owners(lobby_roster: Array) -> void:
+	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		push_warning("Player ownership is only available in an online session.")
+		return
 	if not multiplayer.is_server():
 		push_warning("Only the host can assign match player ownership.")
 		return
