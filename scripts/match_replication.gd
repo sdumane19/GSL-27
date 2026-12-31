@@ -8,6 +8,7 @@ class_name GSLMatchReplication
 signal snapshot_received
 signal replication_health_changed(healthy: bool, message: String)
 signal initial_state_sync_changed(peer_id: int, synchronized: bool)
+signal initial_state_sync_failed(peer_id: int)
 
 @export var ball_path: NodePath
 @export var match_manager_path: NodePath
@@ -123,6 +124,7 @@ func _check_pending_initial_syncs() -> void:
 		if attempts >= INITIAL_SYNC_MAX_ATTEMPTS:
 			_pending_initial_sync.erase(peer_id)
 			initial_state_sync_changed.emit(peer_id, false)
+			initial_state_sync_failed.emit(peer_id)
 			continue
 		pending["sent_at"] = now
 		pending["attempts"] = attempts + 1
