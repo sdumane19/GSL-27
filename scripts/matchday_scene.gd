@@ -275,6 +275,7 @@ func _build_multiplayer_systems() -> void:
 	ownership_manager.name = "PlayerOwnershipManager"
 	add_child(ownership_manager)
 	ownership_manager.ownership_ready.connect(_on_ownership_ready)
+	ownership_manager.ownership_sync_timed_out.connect(_on_ownership_sync_timed_out)
 
 	match_replication = GSLMatchReplication.new()
 	match_replication.name = "MatchReplication"
@@ -354,6 +355,11 @@ func _on_online_match_start_requested() -> void:
 		return
 	online_match_requested = true
 	ownership_manager.assign_match_owners(lobby_manager.get_roster())
+
+func _on_ownership_sync_timed_out(peer_ids: Array) -> void:
+	if is_instance_valid(match_status_label):
+		match_status_label.text = "SYNC TIMEOUT  |  Waiting for players: %s" % ", ".join(PackedStringArray(peer_ids.map(func(peer_id: int) -> String: return str(peer_id))))
+		match_status_label.add_theme_color_override("font_color", Color("#FF1744"))
 
 func _on_ownership_ready() -> void:
 	if network_session == null or not network_session.is_host() or not online_match_requested:
