@@ -23,7 +23,11 @@ func _ready() -> void:
 		return
 	if multiplayer.is_server():
 		ownership_manager.ownership_changed.connect(_on_ownership_changed)
+		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 		_configure_owned_players()
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	_last_input_ms_by_peer.erase(peer_id)
 
 func _physics_process(delta: float) -> void:
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer or ownership_manager == null:
