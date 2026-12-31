@@ -7,6 +7,7 @@ const AWAY_TEAM := "CAPE_HARBOR"
 
 var active_camera: Camera3D
 var hud: Label
+var match_status_label: Label
 var matchday: MatchdayController
 var squad_spawner: MatchSquadSpawner
 var input_controller: MatchInputController
@@ -262,6 +263,7 @@ func _build_multiplayer_systems() -> void:
 	network_session = GSLNetworkSession.new()
 	network_session.name = "NetworkSession"
 	add_child(network_session)
+	network_session.session_status_changed.connect(_on_network_status_changed)
 
 	lobby_manager = GSLLobbyManager.new()
 	lobby_manager.name = "LobbyManager"
@@ -292,6 +294,24 @@ func _build_multiplayer_systems() -> void:
 	lobby_ui.lobby_path = NodePath("../LobbyManager")
 	add_child(lobby_ui)
 	lobby_ui.offline_match_requested.connect(_on_offline_match_requested)
+
+
+func _on_network_status_changed(message: String) -> void:
+	if message != "Host disconnected.":
+		return
+	if not matchday.match_started:
+		if is_instance_valid(match_status_label):
+			match_status_label.text = "HOST LEFT  |  Return to the lobby and reconnect."
+		return
+	matchday.pause_match()
+	if is_instance_valid(input_controller):
+		var home_players := squad_spawner.get_team_players(HOME_TEAM)
+		if home_players.size() > 0:
+			input_controller.active_player = home_players[mini(9, home_players.size() - 1)]
+			input_controller.active_player.is_user_controlled = true
+		input_controller.set_physics_process(true)
+	if is_instance_valid(match_status_label):
+		match_status_label.text = "HOST LEFT  |  Match paused. Press P to continue offline."
 
 func _on_offline_match_requested() -> void:
 	if network_session != null:
@@ -357,6 +377,7 @@ func _build_hud() -> void:
 	var status := Label.new()
 	status.name = "Status"
 	status.text = "LIVE  |  WASD MOVE  •  SHIFT SPRINT  •  Q SWITCH  •  E PASS  •  SPACE SHOOT  •  P PAUSE  •  R RESET"
+	match_status_label = status
 	status.add_theme_font_size_override("font_size", 12)
 	column.add_child(status)
 	var updater := MatchHudUpdater.new()
