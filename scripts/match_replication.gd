@@ -86,9 +86,13 @@ func _apply_interpolated_snapshot(state_a: Dictionary, state_b: Dictionary, blen
 			continue
 		var a: Dictionary = players_a.get(player_name, players_b[player_name])
 		var b: Dictionary = players_b[player_name]
-		player.global_position = a["position"].lerp(b["position"], blend)
-		player.rotation = a["rotation"].lerp(b["rotation"], blend)
-		player.velocity = b["velocity"]
+		var position_a: Vector3 = a.get("position", Vector3.ZERO)
+		var position_b: Vector3 = b.get("position", position_a)
+		var rotation_a: Vector3 = a.get("rotation", Vector3.ZERO)
+		var rotation_b: Vector3 = b.get("rotation", rotation_a)
+		player.global_position = position_a.lerp(position_b, blend)
+		player.rotation = rotation_a.lerp(rotation_b, blend)
+		player.velocity = b.get("velocity", player.velocity)
 	if is_instance_valid(_ball) and state_b.has("ball_position"):
 		var ball_position_a: Vector3 = state_a.get("ball_position", state_b["ball_position"])
 		var ball_rotation_a: Vector3 = state_a.get("ball_rotation", state_b.get("ball_rotation", Vector3.ZERO))
