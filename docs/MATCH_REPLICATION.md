@@ -13,7 +13,7 @@
 3. Ensure the host spawns the same named footballers on every peer before snapshots are applied.
 4. Keep match simulation and goal decisions on the host; clients should treat snapshots as display state.
 5. On connected clients, the replication node disables footballer physics/AI, freezes local ball physics, disables the local match clock and turns off local goal-area monitoring. The host remains responsible for simulation and score decisions.
-6. Incoming player and ball transforms are stored as targets and blended toward every client frame. The blend factor is adjusted by frame delta so the smoothing is less dependent on device frame rate.
+6. Incoming player and ball transforms are stored in a small client-side snapshot buffer. Clients render approximately 120 ms behind the latest received state and interpolate between the surrounding snapshots; the buffer is capped to prevent unbounded growth.
 
 ## Important limitations
-This is an initial snapshot transport, not complete multiplayer gameplay. Late-join state transfer, prediction/reconciliation, a time-buffered interpolation timeline that can absorb jitter, disconnect recovery and internet relay/matchmaking remain to be implemented. RPC node paths and scene setup must match on all peers. It has not yet been run in Godot or tested over a network.
+This is an initial snapshot transport, not complete multiplayer gameplay. Late-join state transfer, prediction/reconciliation, adaptive buffer timing for widely varying latency, disconnect recovery and internet relay/matchmaking remain to be implemented. The fixed-delay buffer is a first jitter-tolerance step, not a guarantee against packet loss or severe latency spikes. RPC node paths and scene setup must match on all peers. It has not yet been run in Godot or tested over a network.
