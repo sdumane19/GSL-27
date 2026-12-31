@@ -281,6 +281,7 @@ func _build_multiplayer_systems() -> void:
 	match_replication.ball_path = NodePath("../Ball")
 	match_replication.match_manager_path = NodePath("../MatchManager")
 	add_child(match_replication)
+	match_replication.replication_health_changed.connect(_on_replication_health_changed)
 
 	network_input_bridge = GSLNetworkInputBridge.new()
 	network_input_bridge.name = "NetworkInputBridge"
@@ -295,6 +296,16 @@ func _build_multiplayer_systems() -> void:
 	add_child(lobby_ui)
 	lobby_ui.offline_match_requested.connect(_on_offline_match_requested)
 
+
+
+func _on_replication_health_changed(healthy: bool, message: String) -> void:
+	if not is_instance_valid(match_status_label):
+		return
+	match_status_label.text = message
+	if healthy:
+		match_status_label.add_theme_color_override("font_color", Color("#00E676"))
+	else:
+		match_status_label.add_theme_color_override("font_color", Color("#FF1744"))
 
 func _on_network_status_changed(message: String) -> void:
 	if message != "Host disconnected.":
