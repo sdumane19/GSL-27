@@ -11,6 +11,8 @@ class_name GSLNetworkInputBridge
 var ownership_manager: GSLPlayerOwnershipManager
 var ball_controller: BallController
 var _send_timer := 0.0
+var _last_input_ms_by_peer: Dictionary = {}
+const MIN_INPUT_INTERVAL_MS := 30
 
 func _ready() -> void:
 	ownership_manager = get_node_or_null(ownership_manager_path) as GSLPlayerOwnershipManager
@@ -74,6 +76,13 @@ func _submit_movement(move: Vector2, sprinting: bool) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
+	var now_ms := Time.get_ticks_msec()
+	var previous_ms := int(_last_input_ms_by_peer.get(sender, 0))
+	if previous_ms > 0 and now_ms - previous_ms < MIN_INPUT_INTERVAL_MS:
+		return
+	if not is_finite(move.x) or not is_finite(move.y):
+		return
+	_last_input_ms_by_peer[sender] = now_ms
 	var player := _get_player_for_peer(sender)
 	if not is_instance_valid(player):
 		return
