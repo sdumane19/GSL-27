@@ -17,7 +17,7 @@
 7. The interpolation delay adapts to measured snapshot arrival intervals and jitter, within configured bounds. Client authority setup is retried after lobby connection because the multiplayer peer is created after the match scene loads.
 
 ## Important limitations
-This is an initial snapshot transport, not complete multiplayer gameplay. Late-join state transfer, prediction/reconciliation, robust clock synchronization between host and client, disconnect recovery and internet relay/matchmaking remain to be implemented. The fixed-delay buffer is a first jitter-tolerance step, not a guarantee against packet loss or severe latency spikes. RPC node paths and scene setup must match on all peers. It has not yet been run in Godot or tested over a network.
+This is an initial snapshot transport, not complete multiplayer gameplay. Prediction/reconciliation, robust clock synchronization between host and client, full disconnect recovery and internet relay/matchmaking remain to be implemented. The late-join baseline is only a reliable snapshot transfer and does not restore ownership or input authority. The fixed-delay buffer is a first jitter-tolerance step, not a guarantee against packet loss or severe latency spikes. RPC node paths and scene setup must match on all peers. It has not yet been run in Godot or tested over a network.
 
 
 ## Interpolation safeguards
@@ -27,6 +27,13 @@ This is an initial snapshot transport, not complete multiplayer gameplay. Late-j
 - Player and ball rotations use quaternion spherical interpolation to avoid Euler-angle wraparound artifacts.
 - These are code-level safeguards; Godot parser/runtime and two-device network tests are still required.
 
+
+## Reliable initial state for late joiners
+
+- When a peer connects while the host match is already running or finished, the host sends one reliable initial state packet after the connection callback.
+- The packet seeds the client interpolation buffer and applies the current player and ball transforms, score, clock, and match flags before the client continues with the regular unreliable-ordered snapshots.
+- The client acknowledges the baseline reliably; the host reports the peer as synchronized through `initial_state_sync_changed`.
+- This is a baseline-state transfer, not full reconnect support. It assumes the joining peer already has the matching match scene and the same named footballer nodes. It does not yet restore lobby identity, ownership, input authority, or a player who reconnects under a new peer ID.
 
 ## Snapshot health monitoring
 
