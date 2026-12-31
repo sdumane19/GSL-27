@@ -10,15 +10,13 @@ signal snapshot_received
 @export var ball_path: NodePath
 @export var match_manager_path: NodePath
 @export_range(5.0, 30.0, 1.0) var snapshots_per_second := 15.0
-@export_range(0.0, 0.25, 0.01) var interpolation_weight := 0.12
+@export_range(50, 300, 10) var interpolation_delay_ms := 120
+@export_range(4, 16, 1) var max_buffered_snapshots := 8
 
 var _send_accumulator := 0.0
 var _ball: RigidBody3D
 var _match_manager: MatchManager
-var _target_players: Dictionary = {}
-var _target_ball_position := Vector3.ZERO
-var _target_ball_rotation := Vector3.ZERO
-var _has_ball_target := false
+var _snapshot_buffer: Array[Dictionary] = []
 
 func _ready() -> void:
 	_ball = get_node_or_null(ball_path) as RigidBody3D
@@ -57,23 +55,64 @@ func _process(delta: float) -> void:
 	else:
 		_interpolate_remote_state(delta)
 
-func _interpolate_remote_state(delta: float) -> void:
-	var blend := 1.0 - pow(1.0 - clampf(interpolation_weight, 0.0, 0.99), delta * 60.0)
-	var players_by_name: Dictionary = {}
-	for node in get_tree().get_nodes_in_group("footballers"):
-		if node is Footballer:
-			players_by_name[String(node.name)] = node
-	for player_name in _target_players:
-		var player := players_by_name.get(player_name) as Footballer
+func _interpolate_remote_state(_delta: float) -> void:
+	if _snapshot_buffer.is_empty():
+		return
+	var render_time := float(Time.get_ticks_msec() - interpolation_delay_ms) / 1000.0
+	var older: Dictionary = _snapshot_buffer[0]
+	var newer: Dictionary = _snapshot_buffer[_snapshot_buffer.size() - 1]
+	for index in range(_snapshot_buffer.size() - 1):
+		var candidate_a: Dictionary = _snapshot_buffer[index]
+		var candidate_b: Dictionary = _snapshot_buffer[index + 1]
+		if float(candidate_a["received_at"]) <= render_time and float(candidate_b["received_at"]) >= render_time:
+			older = candidate_a
+			newer = candidate_b
+			break
+	var time_a := float(older["received_at"])
+	var time_b := float(newer["received_at"])
+	var blend := 1.0
+	if time_b > time_a:
+		blend = clampf((render_time - time_a) / (time_b - time_a), 0.0, 1.0)
+	_apply_interpolated_snapshot(older["state"], newer["state"], blend)
+	while _snapshot_buffer.size() > 2 and float(_snapshot_buffer[1]["received_at"]) < render_time:
+		_snapshot_buffer.pop_front()
+
+func _apply_interpolated_snapshot(state_a: Dictionary, state_b: Dictionary, blend: float) -> void:
+	var players_a := _players_by_name(state_a)
+	var players_b := _players_by_name(state_b)
+	for player_name in players_b:
+		var player := _find_footballer(player_name)
 		if not is_instance_valid(player):
 			continue
-		var target: Dictionary = _target_players[player_name]
-		player.global_position = player.global_position.lerp(target["position"], blend)
-		player.rotation = player.rotation.lerp(target["rotation"], blend)
-		player.velocity = target["velocity"]
-	if _has_ball_target and is_instance_valid(_ball):
-		_ball.global_position = _ball.global_position.lerp(_target_ball_position, blend)
-		_ball.global_rotation = _ball.global_rotation.lerp(_target_ball_rotation, blend)
+		var a: Dictionary = players_a.get(player_name, players_b[player_name])
+		var b: Dictionary = players_b[player_name]
+		player.global_position = a["position"].lerp(b["position"], blend)
+		player.rotation = a["rotation"].lerp(b["rotation"], blend)
+		player.velocity = b["velocity"]
+	if is_instance_valid(_ball) and state_b.has("ball_position"):
+		var ball_position_a: Vector3 = state_a.get("ball_position", state_b["ball_position"])
+		var ball_rotation_a: Vector3 = state_a.get("ball_rotation", state_b.get("ball_rotation", Vector3.ZERO))
+		var ball_position_b: Vector3 = state_b["ball_position"]
+		var ball_rotation_b: Vector3 = state_b.get("ball_rotation", ball_rotation_a)
+		_ball.global_position = ball_position_a.lerp(ball_position_b, blend)
+		_ball.global_rotation = ball_rotation_a.lerp(ball_rotation_b, blend)
+		_ball.linear_velocity = state_b.get("ball_linear_velocity", _ball.linear_velocity)
+		_ball.angular_velocity = state_b.get("ball_angular_velocity", _ball.angular_velocity)
+
+func _players_by_name(state: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	for entry in state.get("players", []):
+		if entry is Dictionary:
+			var player_name := String(entry.get("name", ""))
+			if not player_name.is_empty():
+				result[player_name] = entry
+	return result
+
+func _find_footballer(player_name: String) -> Footballer:
+	for node in get_tree().get_nodes_in_group("footballers"):
+		if node is Footballer and String(node.name) == player_name:
+			return node as Footballer
+	return null
 
 func _build_snapshot() -> Dictionary:
 	var player_states: Array = []
@@ -105,25 +144,12 @@ func _build_snapshot() -> Dictionary:
 func _broadcast_snapshot(state: Dictionary) -> void:
 	if multiplayer.is_server():
 		return
-	_target_players.clear()
-	for player_state in state.get("players", []):
-		if not player_state is Dictionary:
-			continue
-		var player_name := String(player_state.get("name", ""))
-		if player_name.is_empty():
-			continue
-		_target_players[player_name] = {
-			"position": player_state.get("position", Vector3.ZERO),
-			"rotation": player_state.get("rotation", Vector3.ZERO),
-			"velocity": player_state.get("velocity", Vector3.ZERO)
-		}
-	if state.has("ball_position"):
-		_target_ball_position = state["ball_position"]
-		_target_ball_rotation = state.get("ball_rotation", _target_ball_rotation)
-		_has_ball_target = true
-	if is_instance_valid(_ball):
-		_ball.linear_velocity = state.get("ball_linear_velocity", _ball.linear_velocity)
-		_ball.angular_velocity = state.get("ball_angular_velocity", _ball.angular_velocity)
+	_snapshot_buffer.append({
+		"received_at": float(Time.get_ticks_msec()) / 1000.0,
+		"state": state.duplicate(true)
+	})
+	while _snapshot_buffer.size() > max_buffered_snapshots:
+		_snapshot_buffer.pop_front()
 	if is_instance_valid(_match_manager):
 		_match_manager.seconds_remaining = float(state.get("clock", _match_manager.seconds_remaining))
 		_match_manager.home_score = int(state.get("home_score", _match_manager.home_score))
