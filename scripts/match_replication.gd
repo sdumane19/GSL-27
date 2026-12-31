@@ -6,6 +6,7 @@ class_name GSLMatchReplication
 ## The host owns physics and broadcasts snapshots; clients render received state.
 
 signal snapshot_received
+signal replication_health_changed(healthy: bool, message: String)
 
 @export var ball_path: NodePath
 @export var match_manager_path: NodePath
@@ -24,6 +25,8 @@ var _snapshot_jitter_ms := 0.0
 var _adaptive_interpolation_delay_ms := 120.0
 var _client_authority_configured := false
 var _footballer_cache: Dictionary = {}
+var _replication_unhealthy := false
+const SNAPSHOT_TIMEOUT_MS := 2000
 
 func _ready() -> void:
 	_ball = get_node_or_null(ball_path) as RigidBody3D
@@ -68,6 +71,7 @@ func _process(delta: float) -> void:
 			_send_accumulator = 0.0
 			_broadcast_snapshot.rpc(_build_snapshot())
 	else:
+		_check_snapshot_health()
 		_interpolate_remote_state(delta)
 
 func _interpolate_remote_state(_delta: float) -> void:
@@ -98,6 +102,18 @@ func _interpolate_remote_state(_delta: float) -> void:
 	_apply_interpolated_snapshot(older["state"], newer["state"], blend)
 	while _snapshot_buffer.size() > 2 and float(_snapshot_buffer[1]["received_at"]) < render_time:
 		_snapshot_buffer.pop_front()
+
+
+func _check_snapshot_health() -> void:
+	if _last_snapshot_arrival_ms < 0:
+		return
+	var age_ms := Time.get_ticks_msec() - _last_snapshot_arrival_ms
+	if age_ms >= SNAPSHOT_TIMEOUT_MS and not _replication_unhealthy:
+		_replication_unhealthy = true
+		replication_health_changed.emit(false, "NETWORK DELAY  |  Waiting for match updates...")
+	elif age_ms < SNAPSHOT_TIMEOUT_MS and _replication_unhealthy:
+		_replication_unhealthy = false
+		replication_health_changed.emit(true, "CONNECTION RESTORED  |  Match updates resumed.")
 
 func _apply_interpolated_snapshot(state_a: Dictionary, state_b: Dictionary, blend: float) -> void:
 	var players_a := _players_by_name(state_a)
@@ -195,6 +211,9 @@ func _broadcast_snapshot(state: Dictionary) -> void:
 			400.0
 		)
 	_last_snapshot_arrival_ms = arrival_ms
+	if _replication_unhealthy:
+		_replication_unhealthy = false
+		replication_health_changed.emit(true, "CONNECTION RESTORED  |  Match updates resumed.")
 	_snapshot_buffer.append({
 		"received_at": float(arrival_ms) / 1000.0,
 		"state": state.duplicate(true)
