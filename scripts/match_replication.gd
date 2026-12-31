@@ -37,6 +37,8 @@ func _ready() -> void:
 	_refresh_footballer_cache()
 	if not multiplayer.peer_connected.is_connected(_on_peer_connected):
 		multiplayer.peer_connected.connect(_on_peer_connected)
+	if not multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
+		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	_configure_client_authority()
 	set_process(true)
 
@@ -86,6 +88,9 @@ func _on_peer_connected(peer_id: int) -> void:
 	# unreliable-ordered stream. Wait one frame so the peer can finish scene setup.
 	if is_instance_valid(_match_manager) and (_match_manager.is_running or _match_manager.is_finished):
 		call_deferred("_send_initial_state_to_peer", peer_id)
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	_pending_initial_sync.erase(peer_id)
 
 func _send_initial_state_to_peer(peer_id: int) -> void:
 	if not multiplayer.is_server() or not multiplayer.get_peers().has(peer_id):
