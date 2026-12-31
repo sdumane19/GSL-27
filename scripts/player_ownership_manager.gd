@@ -7,15 +7,32 @@ class_name GSLPlayerOwnershipManager
 
 signal ownership_changed(assignments: Dictionary)
 signal ownership_ready
+signal ownership_sync_timed_out(peer_ids: Array)
 
 var assignments: Dictionary = {} # peer_id -> stable Footballer node name
 var _players_by_name: Dictionary = {}
 var _assignment_revision := 0
 var _pending_peer_acks: Dictionary = {}
+var _ack_wait_started_ms := 0
+const OWNERSHIP_ACK_TIMEOUT_MS := 8000
 
 func _ready() -> void:
 	if not multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	set_process(true)
+
+func _process(_delta: float) -> void:
+	if not multiplayer.is_server() or _pending_peer_acks.is_empty():
+		return
+	if _ack_wait_started_ms <= 0:
+		return
+	if Time.get_ticks_msec() - _ack_wait_started_ms < OWNERSHIP_ACK_TIMEOUT_MS:
+		return
+	var missing_peers: Array[int] = []
+	for peer_id in _pending_peer_acks:
+		missing_peers.append(int(peer_id))
+	_pending_peer_acks.clear()
+	ownership_sync_timed_out.emit(missing_peers)
 
 func assign_match_owners(lobby_roster: Array) -> void:
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
@@ -124,6 +141,7 @@ func _ack_assignments(revision: int) -> void:
 		return
 	_pending_peer_acks.erase(sender_id)
 	if _pending_peer_acks.is_empty():
+		_ack_wait_started_ms = 0
 		ownership_ready.emit()
 
 func _on_peer_disconnected(peer_id: int) -> void:
@@ -153,9 +171,11 @@ func _broadcast_assignment_snapshot() -> void:
 	_apply_assignments(assignments)
 	_assignment_revision += 1
 	_pending_peer_acks.clear()
+	_ack_wait_started_ms = Time.get_ticks_msec()
 	for connected_peer_id in multiplayer.get_peers():
 		_pending_peer_acks[int(connected_peer_id)] = true
 	_receive_assignments.rpc(assignments.duplicate(true), _assignment_revision)
 	ownership_changed.emit(assignments.duplicate(true))
 	if _pending_peer_acks.is_empty():
+		_ack_wait_started_ms = 0
 		ownership_ready.emit()
