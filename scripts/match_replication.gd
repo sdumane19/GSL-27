@@ -34,6 +34,12 @@ func _configure_client_authority() -> void:
 			node.set_physics_process(false)
 	if is_instance_valid(_ball):
 		_ball.freeze = true
+	if is_instance_valid(_match_manager):
+		_match_manager.set_process(false)
+	for goal_name in ["HomeGoal", "AwayGoal"]:
+		var goal := get_node_or_null("../" + goal_name) as Area3D
+		if is_instance_valid(goal):
+			goal.monitoring = false
 
 func _process(delta: float) -> void:
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
