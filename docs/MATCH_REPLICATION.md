@@ -18,3 +18,11 @@
 
 ## Important limitations
 This is an initial snapshot transport, not complete multiplayer gameplay. Late-join state transfer, prediction/reconciliation, robust clock synchronization between host and client, disconnect recovery and internet relay/matchmaking remain to be implemented. The fixed-delay buffer is a first jitter-tolerance step, not a guarantee against packet loss or severe latency spikes. RPC node paths and scene setup must match on all peers. It has not yet been run in Godot or tested over a network.
+
+
+## Interpolation safeguards
+
+- Render time is clamped to the oldest or newest buffered sample when it falls outside the available range; the client does not interpolate across the entire buffer in that case.
+- Player nodes are cached by stable node name and refreshed if a cached node is no longer valid, avoiding a full scene-group scan for every player on every render frame.
+- Player and ball rotations use quaternion spherical interpolation to avoid Euler-angle wraparound artifacts.
+- These are code-level safeguards; Godot parser/runtime and two-device network tests are still required.
