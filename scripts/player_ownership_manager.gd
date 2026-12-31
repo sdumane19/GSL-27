@@ -119,6 +119,9 @@ func _ack_assignments(revision: int) -> void:
 	if not multiplayer.is_server() or revision != _assignment_revision:
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
+	# Only a peer currently awaiting this exact revision may acknowledge it.
+	if not _pending_peer_acks.has(sender_id):
+		return
 	_pending_peer_acks.erase(sender_id)
 	if _pending_peer_acks.is_empty():
 		ownership_ready.emit()
@@ -129,6 +132,17 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_pending_peer_acks.erase(peer_id)
 	if not assignments.has(peer_id):
 		return
+	var released_name := String(assignments[peer_id])
+	var released_player := _players_by_name.get(released_name) as Footballer
+	if not is_instance_valid(released_player):
+		_refresh_player_index()
+		released_player = _players_by_name.get(released_name) as Footballer
+	if is_instance_valid(released_player):
+		# Remove stale remote input immediately; the footballer returns to local AI.
+		released_player.network_input_enabled = false
+		released_player.network_input_vector = Vector2.ZERO
+		released_player.network_sprinting = false
+		released_player.is_user_controlled = false
 	assignments.erase(peer_id)
 	_broadcast_assignment_snapshot()
 
