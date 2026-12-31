@@ -29,6 +29,8 @@ var _footballer_cache: Dictionary = {}
 var _replication_unhealthy := false
 var _pending_initial_sync: Dictionary = {}
 const SNAPSHOT_TIMEOUT_MS := 2000
+const INITIAL_SYNC_RETRY_MS := 1500
+const INITIAL_SYNC_MAX_ATTEMPTS := 4
 
 func _ready() -> void:
 	_ball = get_node_or_null(ball_path) as RigidBody3D
@@ -71,6 +73,7 @@ func _process(delta: float) -> void:
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
 		return
 	if multiplayer.is_server():
+		_check_pending_initial_syncs()
 		_send_accumulator += delta
 		var interval := 1.0 / maxf(5.0, snapshots_per_second)
 		if _send_accumulator >= interval:
@@ -95,12 +98,39 @@ func _on_peer_disconnected(peer_id: int) -> void:
 func _send_initial_state_to_peer(peer_id: int) -> void:
 	if not multiplayer.is_server() or not multiplayer.get_peers().has(peer_id):
 		return
-	_pending_initial_sync[peer_id] = true
+	if _pending_initial_sync.has(peer_id):
+		return
+	var token := int(Time.get_ticks_msec()) ^ (peer_id << 16)
+	_pending_initial_sync[peer_id] = {
+		"token": token,
+		"sent_at": Time.get_ticks_msec(),
+		"attempts": 1
+	}
 	initial_state_sync_changed.emit(peer_id, false)
-	_receive_initial_state.rpc_id(peer_id, _build_snapshot())
+	_receive_initial_state.rpc_id(peer_id, _build_snapshot(), token)
+
+func _check_pending_initial_syncs() -> void:
+	var now := Time.get_ticks_msec()
+	for peer_value in _pending_initial_sync.keys():
+		var peer_id := int(peer_value)
+		if not multiplayer.get_peers().has(peer_id):
+			_pending_initial_sync.erase(peer_id)
+			continue
+		var pending: Dictionary = _pending_initial_sync[peer_id]
+		if now - int(pending.get("sent_at", now)) < INITIAL_SYNC_RETRY_MS:
+			continue
+		var attempts := int(pending.get("attempts", 1))
+		if attempts >= INITIAL_SYNC_MAX_ATTEMPTS:
+			_pending_initial_sync.erase(peer_id)
+			initial_state_sync_changed.emit(peer_id, false)
+			continue
+		pending["sent_at"] = now
+		pending["attempts"] = attempts + 1
+		_pending_initial_sync[peer_id] = pending
+		_receive_initial_state.rpc_id(peer_id, _build_snapshot(), int(pending["token"]))
 
 @rpc("authority", "call_remote", "reliable")
-func _receive_initial_state(state: Dictionary) -> void:
+func _receive_initial_state(state: Dictionary, sync_token: int) -> void:
 	if multiplayer.is_server():
 		return
 	_snapshot_buffer.clear()
@@ -116,15 +146,18 @@ func _receive_initial_state(state: Dictionary) -> void:
 		_match_manager.is_finished = bool(state.get("finished", _match_manager.is_finished))
 		_match_manager.score_changed.emit(_match_manager.home_score, _match_manager.away_score)
 		_match_manager.clock_updated.emit(_match_manager.seconds_remaining)
-	_ack_initial_state.rpc_id(1)
+	_ack_initial_state.rpc_id(1, sync_token)
 	snapshot_received.emit()
 
 @rpc("any_peer", "call_remote", "reliable")
-func _ack_initial_state() -> void:
+func _ack_initial_state(sync_token: int) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
 	if not _pending_initial_sync.has(peer_id):
+		return
+	var pending: Dictionary = _pending_initial_sync[peer_id]
+	if int(pending.get("token", -1)) != sync_token:
 		return
 	_pending_initial_sync.erase(peer_id)
 	initial_state_sync_changed.emit(peer_id, true)
