@@ -22,6 +22,7 @@ var _last_snapshot_arrival_ms := -1
 var _average_snapshot_interval_ms := 66.7
 var _snapshot_jitter_ms := 0.0
 var _adaptive_interpolation_delay_ms := 120.0
+var _client_authority_configured := false
 
 func _ready() -> void:
 	_ball = get_node_or_null(ball_path) as RigidBody3D
@@ -31,10 +32,14 @@ func _ready() -> void:
 	set_process(true)
 
 func _configure_client_authority() -> void:
-	# The host is the only physics authority during online matches.
-	# Clients display replicated transforms instead of running local AI/ball physics.
+	# The lobby connects after this node enters the scene, so retry until a peer exists.
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
 		return
+	if _client_authority_configured:
+		return
+	_client_authority_configured = true
+	# The host is the only physics authority during online matches.
+	# Clients display replicated transforms instead of running local AI/ball physics.
 	if multiplayer.is_server():
 		return
 	for node in get_tree().get_nodes_in_group("footballers"):
@@ -50,6 +55,8 @@ func _configure_client_authority() -> void:
 			goal.monitoring = false
 
 func _process(delta: float) -> void:
+	if not _client_authority_configured:
+		_configure_client_authority()
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
 		return
 	if multiplayer.is_server():
