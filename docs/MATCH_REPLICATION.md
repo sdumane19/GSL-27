@@ -33,6 +33,8 @@ This is an initial snapshot transport, not complete multiplayer gameplay. Predic
 - When a peer connects while the host match is already running or finished, the host sends one reliable initial state packet after the connection callback.
 - The packet seeds the client interpolation buffer and applies the current player and ball transforms, score, clock, and match flags before the client continues with the regular unreliable-ordered snapshots.
 - The client acknowledges the baseline reliably; the host reports the peer as synchronized through `initial_state_sync_changed`.
+- The acknowledgement includes a per-attempt token; the host ignores acknowledgements with a stale or mismatched token.
+- If no acknowledgement arrives, the host retries the reliable baseline every 1.5 seconds, up to four total sends. A final failure is exposed through `initial_state_sync_failed`; a later reconnect/new peer connection can start a fresh attempt.
 - This is a baseline-state transfer, not full reconnect support. It assumes the joining peer already has the matching match scene and the same named footballer nodes. It does not yet restore lobby identity, ownership, input authority, or a player who reconnects under a new peer ID.
 
 ## Snapshot health monitoring
