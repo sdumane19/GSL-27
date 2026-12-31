@@ -357,8 +357,11 @@ func _on_online_match_start_requested() -> void:
 	ownership_manager.assign_match_owners(lobby_manager.get_roster())
 
 func _on_ownership_sync_timed_out(peer_ids: Array) -> void:
+	var peer_names := PackedStringArray()
+	for peer_id in peer_ids:
+		peer_names.append(str(peer_id))
 	if is_instance_valid(match_status_label):
-		match_status_label.text = "SYNC TIMEOUT  |  Waiting for players: %s" % ", ".join(PackedStringArray(peer_ids.map(func(peer_id: int) -> String: return str(peer_id))))
+		match_status_label.text = "SYNC TIMEOUT  |  Waiting for players: %s" % ", ".join(peer_names)
 		match_status_label.add_theme_color_override("font_color", Color("#FF1744"))
 
 func _on_ownership_ready() -> void:
