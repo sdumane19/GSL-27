@@ -19,7 +19,21 @@ var _match_manager: MatchManager
 func _ready() -> void:
 	_ball = get_node_or_null(ball_path) as RigidBody3D
 	_match_manager = get_node_or_null(match_manager_path) as MatchManager
+	_configure_client_authority()
 	set_process(true)
+
+func _configure_client_authority() -> void:
+	# The host is the only physics authority during online matches.
+	# Clients display replicated transforms instead of running local AI/ball physics.
+	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		return
+	if multiplayer.is_server():
+		return
+	for node in get_tree().get_nodes_in_group("footballers"):
+		if node is Footballer:
+			node.set_physics_process(false)
+	if is_instance_valid(_ball):
+		_ball.freeze = true
 
 func _process(delta: float) -> void:
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
