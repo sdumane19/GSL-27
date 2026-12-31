@@ -23,11 +23,13 @@ var _average_snapshot_interval_ms := 66.7
 var _snapshot_jitter_ms := 0.0
 var _adaptive_interpolation_delay_ms := 120.0
 var _client_authority_configured := false
+var _footballer_cache: Dictionary = {}
 
 func _ready() -> void:
 	_ball = get_node_or_null(ball_path) as RigidBody3D
 	_match_manager = get_node_or_null(match_manager_path) as MatchManager
 	_adaptive_interpolation_delay_ms = float(interpolation_delay_ms)
+	_refresh_footballer_cache()
 	_configure_client_authority()
 	set_process(true)
 
@@ -73,15 +75,21 @@ func _interpolate_remote_state(_delta: float) -> void:
 		return
 	var render_delay := clampf(_adaptive_interpolation_delay_ms, float(minimum_interpolation_delay_ms), 400.0)
 	var render_time := float(Time.get_ticks_msec()) / 1000.0 - render_delay / 1000.0
-	var older: Dictionary = _snapshot_buffer[0]
-	var newer: Dictionary = _snapshot_buffer[_snapshot_buffer.size() - 1]
-	for index in range(_snapshot_buffer.size() - 1):
-		var candidate_a: Dictionary = _snapshot_buffer[index]
-		var candidate_b: Dictionary = _snapshot_buffer[index + 1]
-		if float(candidate_a["received_at"]) <= render_time and float(candidate_b["received_at"]) >= render_time:
-			older = candidate_a
-			newer = candidate_b
-			break
+	var first: Dictionary = _snapshot_buffer[0]
+	var last: Dictionary = _snapshot_buffer[_snapshot_buffer.size() - 1]
+	var older: Dictionary = first
+	var newer: Dictionary = first
+	if render_time >= float(last["received_at"]):
+		older = last
+		newer = last
+	elif render_time > float(first["received_at"]):
+		for index in range(_snapshot_buffer.size() - 1):
+			var candidate_a: Dictionary = _snapshot_buffer[index]
+			var candidate_b: Dictionary = _snapshot_buffer[index + 1]
+			if float(candidate_a["received_at"]) <= render_time and float(candidate_b["received_at"]) >= render_time:
+				older = candidate_a
+				newer = candidate_b
+				break
 	var time_a := float(older["received_at"])
 	var time_b := float(newer["received_at"])
 	var blend := 1.0
@@ -105,7 +113,10 @@ func _apply_interpolated_snapshot(state_a: Dictionary, state_b: Dictionary, blen
 		var rotation_a: Vector3 = a.get("rotation", Vector3.ZERO)
 		var rotation_b: Vector3 = b.get("rotation", rotation_a)
 		player.global_position = position_a.lerp(position_b, blend)
-		player.rotation = rotation_a.lerp(rotation_b, blend)
+		var player_rotation := Basis.from_euler(rotation_a).get_rotation_quaternion().slerp(
+			Basis.from_euler(rotation_b).get_rotation_quaternion(), blend
+		)
+		player.global_basis = Basis(player_rotation).scaled(player.global_basis.get_scale())
 		player.velocity = b.get("velocity", player.velocity)
 	if is_instance_valid(_ball) and state_b.has("ball_position"):
 		var ball_position_a: Vector3 = state_a.get("ball_position", state_b["ball_position"])
@@ -113,7 +124,10 @@ func _apply_interpolated_snapshot(state_a: Dictionary, state_b: Dictionary, blen
 		var ball_position_b: Vector3 = state_b["ball_position"]
 		var ball_rotation_b: Vector3 = state_b.get("ball_rotation", ball_rotation_a)
 		_ball.global_position = ball_position_a.lerp(ball_position_b, blend)
-		_ball.global_rotation = ball_rotation_a.lerp(ball_rotation_b, blend)
+		var ball_rotation := Basis.from_euler(ball_rotation_a).get_rotation_quaternion().slerp(
+			Basis.from_euler(ball_rotation_b).get_rotation_quaternion(), blend
+		)
+		_ball.global_basis = Basis(ball_rotation).scaled(_ball.global_basis.get_scale())
 		_ball.linear_velocity = state_b.get("ball_linear_velocity", _ball.linear_velocity)
 		_ball.angular_velocity = state_b.get("ball_angular_velocity", _ball.angular_velocity)
 
@@ -126,11 +140,18 @@ func _players_by_name(state: Dictionary) -> Dictionary:
 				result[player_name] = entry
 	return result
 
-func _find_footballer(player_name: String) -> Footballer:
+func _refresh_footballer_cache() -> void:
+	_footballer_cache.clear()
 	for node in get_tree().get_nodes_in_group("footballers"):
-		if node is Footballer and String(node.name) == player_name:
-			return node as Footballer
-	return null
+		if node is Footballer and is_instance_valid(node):
+			_footballer_cache[String(node.name)] = node
+
+func _find_footballer(player_name: String) -> Footballer:
+	var cached: Footballer = _footballer_cache.get(player_name) as Footballer
+	if is_instance_valid(cached):
+		return cached
+	_refresh_footballer_cache()
+	return _footballer_cache.get(player_name) as Footballer
 
 func _build_snapshot() -> Dictionary:
 	var player_states: Array = []
