@@ -26,3 +26,11 @@ This is an initial snapshot transport, not complete multiplayer gameplay. Late-j
 - Player nodes are cached by stable node name and refreshed if a cached node is no longer valid, avoiding a full scene-group scan for every player on every render frame.
 - Player and ball rotations use quaternion spherical interpolation to avoid Euler-angle wraparound artifacts.
 - These are code-level safeguards; Godot parser/runtime and two-device network tests are still required.
+
+
+## Snapshot health monitoring
+
+- Clients monitor the age of the most recently received host snapshot.
+- If no update arrives for two seconds, the match HUD displays a network-delay warning.
+- When snapshots resume, the HUD reports that the connection has recovered.
+- This is a visibility and diagnostics safeguard, not automatic reconnection or state reconciliation. A real reconnect flow still needs peer re-authentication, ownership reassignment, and a fresh authoritative state handshake.
