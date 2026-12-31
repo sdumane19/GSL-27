@@ -303,11 +303,23 @@ func _on_network_status_changed(message: String) -> void:
 		if is_instance_valid(match_status_label):
 			match_status_label.text = "HOST LEFT  |  Return to the lobby and reconnect."
 		return
+	var previously_owned: Footballer
+	if is_instance_valid(ownership_manager):
+		# Capture the local peer's assigned footballer before NetworkSession switches offline.
+		previously_owned = ownership_manager.get_local_owned_player()
 	matchday.pause_match()
+	for node in get_tree().get_nodes_in_group("footballers"):
+		if node is Footballer:
+			node.network_input_enabled = false
+			node.network_input_vector = Vector2.ZERO
+			node.network_sprinting = false
+			node.is_user_controlled = false
 	if is_instance_valid(input_controller):
-		var home_players := squad_spawner.get_team_players(HOME_TEAM)
-		if home_players.size() > 0:
-			input_controller.active_player = home_players[mini(9, home_players.size() - 1)]
+		if is_instance_valid(previously_owned):
+			input_controller.active_player = previously_owned
+		else:
+			input_controller.active_player = squad_spawner.get_user_player()
+		if is_instance_valid(input_controller.active_player):
 			input_controller.active_player.is_user_controlled = true
 		input_controller.set_physics_process(true)
 	if is_instance_valid(match_status_label):
