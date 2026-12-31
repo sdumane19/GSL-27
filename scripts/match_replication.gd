@@ -11,16 +11,22 @@ signal snapshot_received
 @export var match_manager_path: NodePath
 @export_range(5.0, 30.0, 1.0) var snapshots_per_second := 15.0
 @export_range(50, 300, 10) var interpolation_delay_ms := 120
+@export_range(50, 400, 10) var minimum_interpolation_delay_ms := 80
 @export_range(4, 16, 1) var max_buffered_snapshots := 8
 
 var _send_accumulator := 0.0
 var _ball: RigidBody3D
 var _match_manager: MatchManager
 var _snapshot_buffer: Array[Dictionary] = []
+var _last_snapshot_arrival_ms := -1
+var _average_snapshot_interval_ms := 66.7
+var _snapshot_jitter_ms := 0.0
+var _adaptive_interpolation_delay_ms := 120.0
 
 func _ready() -> void:
 	_ball = get_node_or_null(ball_path) as RigidBody3D
 	_match_manager = get_node_or_null(match_manager_path) as MatchManager
+	_adaptive_interpolation_delay_ms = float(interpolation_delay_ms)
 	_configure_client_authority()
 	set_process(true)
 
@@ -58,7 +64,8 @@ func _process(delta: float) -> void:
 func _interpolate_remote_state(_delta: float) -> void:
 	if _snapshot_buffer.is_empty():
 		return
-	var render_time := float(Time.get_ticks_msec() - interpolation_delay_ms) / 1000.0
+	var render_delay := clampf(_adaptive_interpolation_delay_ms, float(minimum_interpolation_delay_ms), 400.0)
+	var render_time := float(Time.get_ticks_msec()) / 1000.0 - render_delay / 1000.0
 	var older: Dictionary = _snapshot_buffer[0]
 	var newer: Dictionary = _snapshot_buffer[_snapshot_buffer.size() - 1]
 	for index in range(_snapshot_buffer.size() - 1):
@@ -148,8 +155,20 @@ func _build_snapshot() -> Dictionary:
 func _broadcast_snapshot(state: Dictionary) -> void:
 	if multiplayer.is_server():
 		return
+	var arrival_ms := Time.get_ticks_msec()
+	if _last_snapshot_arrival_ms >= 0:
+		var arrival_interval := float(arrival_ms - _last_snapshot_arrival_ms)
+		var interval_error := absf(arrival_interval - _average_snapshot_interval_ms)
+		_average_snapshot_interval_ms = lerpf(_average_snapshot_interval_ms, arrival_interval, 0.1)
+		_snapshot_jitter_ms = lerpf(_snapshot_jitter_ms, interval_error, 0.1)
+		_adaptive_interpolation_delay_ms = clampf(
+			maxf(float(interpolation_delay_ms), _average_snapshot_interval_ms * 1.5 + _snapshot_jitter_ms * 2.0),
+			float(minimum_interpolation_delay_ms),
+			400.0
+		)
+	_last_snapshot_arrival_ms = arrival_ms
 	_snapshot_buffer.append({
-		"received_at": float(Time.get_ticks_msec()) / 1000.0,
+		"received_at": float(arrival_ms) / 1000.0,
 		"state": state.duplicate(true)
 	})
 	while _snapshot_buffer.size() > max_buffered_snapshots:
