@@ -10,3 +10,10 @@ This pass synchronizes the ownership map after a disconnect. It does not support
 
 ## Validation
 No Godot parser or multi-instance runtime test was performed. Test with at least three peers: disconnect one client, verify the remaining clients receive the revised ownership map, and confirm the disconnected player's footballer returns to AI control.
+
+
+## Ownership acknowledgement timeout
+The host now tracks how long it waits for the current ownership revision to be acknowledged. If one or more connected peers do not acknowledge within eight seconds, the pending barrier is cleared and `ownership_sync_timed_out` reports the peer IDs that did not respond. The match HUD displays a synchronization timeout warning. The host does not silently treat those peers as synchronized and does not start the match from this timeout path; the lobby/session flow must decide whether to remove or retry those peers.
+
+## Validation
+This timeout path has not been run in Godot or tested with multiple devices.
