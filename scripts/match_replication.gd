@@ -7,6 +7,7 @@ class_name GSLMatchReplication
 
 signal snapshot_received
 signal replication_health_changed(healthy: bool, message: String)
+signal initial_state_sync_changed(peer_id: int, synchronized: bool)
 
 @export var ball_path: NodePath
 @export var match_manager_path: NodePath
@@ -26,6 +27,7 @@ var _adaptive_interpolation_delay_ms := 120.0
 var _client_authority_configured := false
 var _footballer_cache: Dictionary = {}
 var _replication_unhealthy := false
+var _pending_initial_sync: Dictionary = {}
 const SNAPSHOT_TIMEOUT_MS := 2000
 
 func _ready() -> void:
@@ -33,6 +35,8 @@ func _ready() -> void:
 	_match_manager = get_node_or_null(match_manager_path) as MatchManager
 	_adaptive_interpolation_delay_ms = float(interpolation_delay_ms)
 	_refresh_footballer_cache()
+	if not multiplayer.peer_connected.is_connected(_on_peer_connected):
+		multiplayer.peer_connected.connect(_on_peer_connected)
 	_configure_client_authority()
 	set_process(true)
 
@@ -73,6 +77,52 @@ func _process(delta: float) -> void:
 	else:
 		_check_snapshot_health()
 		_interpolate_remote_state(delta)
+
+
+func _on_peer_connected(peer_id: int) -> void:
+	if not multiplayer.is_server() or peer_id <= 1:
+		return
+	# A late joiner needs one reliable baseline before relying on the regular
+	# unreliable-ordered stream. Wait one frame so the peer can finish scene setup.
+	if is_instance_valid(_match_manager) and (_match_manager.is_running or _match_manager.is_finished):
+		call_deferred("_send_initial_state_to_peer", peer_id)
+
+func _send_initial_state_to_peer(peer_id: int) -> void:
+	if not multiplayer.is_server() or not multiplayer.get_peers().has(peer_id):
+		return
+	_pending_initial_sync[peer_id] = true
+	initial_state_sync_changed.emit(peer_id, false)
+	_receive_initial_state.rpc_id(peer_id, _build_snapshot())
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_initial_state(state: Dictionary) -> void:
+	if multiplayer.is_server():
+		return
+	_snapshot_buffer.clear()
+	var now_seconds := float(Time.get_ticks_msec()) / 1000.0
+	_snapshot_buffer.append({"received_at": now_seconds, "state": state.duplicate(true)})
+	_last_snapshot_arrival_ms = Time.get_ticks_msec()
+	_apply_interpolated_snapshot(state, state, 1.0)
+	if is_instance_valid(_match_manager):
+		_match_manager.seconds_remaining = float(state.get("clock", _match_manager.seconds_remaining))
+		_match_manager.home_score = int(state.get("home_score", _match_manager.home_score))
+		_match_manager.away_score = int(state.get("away_score", _match_manager.away_score))
+		_match_manager.is_running = bool(state.get("running", _match_manager.is_running))
+		_match_manager.is_finished = bool(state.get("finished", _match_manager.is_finished))
+		_match_manager.score_changed.emit(_match_manager.home_score, _match_manager.away_score)
+		_match_manager.clock_updated.emit(_match_manager.seconds_remaining)
+	_ack_initial_state.rpc_id(1)
+	snapshot_received.emit()
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ack_initial_state() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer_id := multiplayer.get_remote_sender_id()
+	if not _pending_initial_sync.has(peer_id):
+		return
+	_pending_initial_sync.erase(peer_id)
+	initial_state_sync_changed.emit(peer_id, true)
 
 func _interpolate_remote_state(_delta: float) -> void:
 	if _snapshot_buffer.is_empty():
